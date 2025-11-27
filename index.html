@@ -1,0 +1,781 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sistem Penggajian AW Petshop (Smart Sync)</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&display=swap" rel="stylesheet">
+
+    <style>
+        body { font-family: 'Inter', sans-serif; }
+        .tab-active { border-bottom: 2px solid #0d9488; color: #0f766e; background-color: #f0fdfa; }
+        .tab-inactive { border-bottom: 2px solid transparent; color: #64748b; }
+        .tab-inactive:hover { background-color: #f1f5f9; color: #334155; }
+        
+        @media print {
+            body * { visibility: hidden; }
+            #slip-container, #slip-container * { visibility: visible; }
+            #slip-container { position: absolute; left: 0; top: 0; width: 100%; margin: 0; padding: 0; background: white; }
+            #app-container { display: none; }
+            .no-print { display: none !important; }
+        }
+        .scrollbar-hide::-webkit-scrollbar { display: none; }
+        
+        .excel-table th { border: 1px solid #cbd5e1; padding: 8px; font-size: 11px; white-space: nowrap; }
+        .excel-table td { border: 1px solid #e2e8f0; padding: 6px; font-size: 11px; text-align: center; }
+        .excel-table td:first-child { text-align: left; font-weight: 600; min-width: 200px; position: sticky; left: 0; background: white; z-index: 10; border-right: 2px solid #cbd5e1; }
+        .excel-table th:first-child { position: sticky; left: 0; z-index: 20; background: #f1f5f9; border-right: 2px solid #cbd5e1; }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen">
+
+    <div id="app-container">
+        <!-- Header -->
+        <header class="bg-teal-600 text-white p-4 shadow-md sticky top-0 z-20">
+            <div class="max-w-7xl mx-auto flex flex-col md:flex-row items-center justify-between gap-4">
+                <div class="flex items-center gap-2">
+                    <i data-lucide="activity" class="h-6 w-6"></i>
+                    <div class="flex flex-col">
+                        <h1 class="text-xl font-bold leading-tight">AW Petshop</h1>
+                        <div class="flex items-center gap-2">
+                            <span id="connection-status" class="text-[10px] bg-slate-400 px-2 rounded-full inline-block w-fit">Offline</span>
+                            <span id="sync-status" class="text-[10px] text-teal-100 italic"></span>
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="flex items-center gap-2">
+                    <div class="flex items-center gap-2 bg-teal-700 px-4 py-2 rounded-lg shadow-sm">
+                        <i data-lucide="calendar" class="w-4 h-4 text-teal-200"></i>
+                        <span class="text-sm font-semibold text-teal-100">Periode:</span>
+                        <select id="period-month" class="bg-teal-800 text-white text-sm border border-teal-600 rounded px-2 py-1 font-bold cursor-pointer"></select>
+                        <select id="period-year" class="bg-teal-800 text-white text-sm border border-teal-600 rounded px-2 py-1 font-bold cursor-pointer">
+                            <option value="2024">2024</option>
+                            <option value="2025" selected>2025</option>
+                            <option value="2026">2026</option>
+                        </select>
+                    </div>
+
+                    <!-- SYNC BUTTON -->
+                    <button onclick="openConfigModal()" class="bg-indigo-500 hover:bg-indigo-600 text-white px-3 py-2 rounded-lg flex items-center gap-2 text-xs font-bold shadow-sm transition-colors ml-2 border border-indigo-400" title="Setup Server">
+                        <i data-lucide="globe" class="w-4 h-4"></i> Server
+                    </button>
+
+                    <div class="relative group ml-2">
+                        <button class="bg-teal-800 hover:bg-teal-900 text-white px-3 py-2 rounded-lg flex items-center gap-2 text-xs font-bold shadow-sm">
+                            <i data-lucide="settings" class="w-4 h-4"></i> Menu
+                        </button>
+                        <!-- FIXED DROPDOWN -->
+                        <div class="absolute right-0 top-full pt-2 w-56 hidden group-hover:block z-50">
+                            <div class="bg-white rounded-md shadow-lg border py-1">
+                                <a href="#" onclick="exportData()" class="flex items-center gap-2 px-4 py-2 text-sm text-gray-700 hover:bg-gray-100"><i data-lucide="download" class="w-4 h-4"></i> Export Data</a>
+                                <a href="#" onclick="document.getElementById('import-file').click()" class="flex items-center gap-2 px-4 py-2 text-sm text-gray-700 hover:bg-gray-100"><i data-lucide="upload" class="w-4 h-4"></i> Import Data</a>
+                                <hr class="my-1">
+                                <a href="#" onclick="restoreBackup()" class="flex items-center gap-2 px-4 py-2 text-sm text-orange-600 hover:bg-orange-50 font-bold" title="Kembalikan data sebelum sinkronisasi terakhir"><i data-lucide="history" class="w-4 h-4"></i> Restore Backup</a>
+                                <hr class="my-1">
+                                <a href="#" onclick="resetAllData()" class="flex items-center gap-2 px-4 py-2 text-sm text-red-600 hover:bg-red-50 font-bold"><i data-lucide="trash-2" class="w-4 h-4"></i> Reset Semua</a>
+                            </div>
+                        </div>
+                    </div>
+                    <input type="file" id="import-file" class="hidden" accept=".json" onchange="importData(this)">
+                </div>
+            </div>
+        </header>
+
+        <!-- Nav -->
+        <div class="max-w-7xl mx-auto mt-6 px-4">
+            <div class="flex flex-wrap gap-2 border-b border-slate-300 pb-1" id="nav-tabs"></div>
+        </div>
+
+        <!-- Content -->
+        <main id="main-content" class="max-w-7xl mx-auto p-4 pb-20"></main>
+    </div>
+
+    <!-- Config Modal -->
+    <div id="config-modal" class="fixed inset-0 bg-black/70 z-50 hidden flex items-center justify-center p-4">
+        <div class="bg-white p-6 max-w-lg w-full rounded-lg shadow-2xl">
+            <h3 class="text-xl font-bold text-slate-800 mb-2 flex items-center gap-2"><i data-lucide="database" class="w-5 h-5 text-indigo-600"></i> Konfigurasi Server Database</h3>
+            <p class="text-sm text-slate-500 mb-4">Paste kode konfigurasi dari Firebase Console di bawah ini.</p>
+            
+            <div class="space-y-3 mb-6">
+                <label class="block text-xs font-bold text-slate-700 uppercase">Firebase Config</label>
+                <textarea id="firebase-config-input" rows="6" class="w-full border border-slate-300 rounded p-2 text-xs font-mono bg-slate-50" placeholder='{ apiKey: "...", authDomain: "..." }'></textarea>
+            </div>
+
+            <div class="flex justify-end gap-3">
+                <button onclick="closeConfigModal()" class="px-4 py-2 text-slate-600 hover:bg-slate-100 rounded">Batal</button>
+                <button onclick="saveFirebaseConfig()" class="px-4 py-2 bg-indigo-600 text-white rounded hover:bg-indigo-700 font-bold">Simpan & Koneksi</button>
+            </div>
+            <div class="mt-4 pt-4 border-t flex justify-between items-center">
+                <span class="text-xs text-red-500 cursor-pointer hover:underline" onclick="clearFirebaseConfig()">Putuskan Koneksi</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- Paste Excel Modal -->
+    <div id="paste-modal" class="fixed inset-0 bg-black/70 z-50 hidden flex items-center justify-center p-4">
+        <div class="bg-white p-6 max-w-4xl w-full rounded-lg shadow-2xl h-[80vh] flex flex-col">
+            <div class="flex justify-between items-center mb-4 border-b pb-2">
+                <h3 class="text-xl font-bold text-slate-800 flex items-center gap-2"><i data-lucide="clipboard" class="w-5 h-5 text-green-600"></i> Paste Data dari Excel</h3>
+                <button onclick="document.getElementById('paste-modal').classList.add('hidden')" class="text-slate-500 hover:text-red-500"><i data-lucide="x" class="w-6 h-6"></i></button>
+            </div>
+            
+            <div class="bg-blue-50 p-3 rounded text-xs text-blue-800 mb-4 border border-blue-200">
+                <strong>Petunjuk:</strong>
+                <ul class="list-disc ml-4 mt-1">
+                    <li>Di Excel, blok area data angka saja (tanpa header tanggal/nama kasus).</li>
+                    <li>Pastikan urutan baris di Excel: <strong>Baris 1 = Klien, Baris 2 = Hewan, Baris 3 dst = Vaksin, Obat Cacing, dst (Sesuai urutan aplikasi).</strong></li>
+                    <li>Pastikan urutan kolom di Excel dari tanggal <strong>26 (bulan lalu) sampai 25 (bulan ini)</strong>.</li>
+                    <li>Copy (Ctrl+C) dari Excel, lalu Paste (Ctrl+V) di kotak bawah ini.</li>
+                </ul>
+            </div>
+
+            <textarea id="paste-area" class="flex-1 w-full border border-slate-300 rounded p-2 text-xs font-mono bg-slate-50 focus:border-teal-500 focus:ring-1 focus:ring-teal-500" placeholder="Paste data Excel di sini..."></textarea>
+
+            <div class="flex justify-end gap-3 mt-4 pt-2 border-t">
+                <button onclick="document.getElementById('paste-modal').classList.add('hidden')" class="px-4 py-2 text-slate-600 hover:bg-slate-100 rounded">Batal</button>
+                <button onclick="processPasteData()" class="px-6 py-2 bg-green-600 text-white rounded hover:bg-green-700 font-bold flex items-center gap-2">
+                    <i data-lucide="check-circle" class="w-4 h-4"></i> Proses Data
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal Slip -->
+    <div id="slip-modal" class="fixed inset-0 bg-black/50 z-50 hidden flex items-center justify-center p-4">
+        <div id="slip-container" class="bg-white p-8 max-w-2xl w-full rounded shadow-xl overflow-y-auto max-h-[90vh]"></div>
+    </div>
+
+    <!-- FIREBASE MODULE SCRIPT -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
+        import { getFirestore, doc, onSnapshot, setDoc } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+
+        let db = null;
+        let unsubscribe = null;
+
+        window.firebaseApp = {
+            init: async (config) => {
+                try {
+                    const app = initializeApp(config);
+                    db = getFirestore(app);
+                    const docRef = doc(db, "aw_petshop_db", "main_data");
+                    unsubscribe = onSnapshot(docRef, (docSnap) => {
+                        if (docSnap.exists()) {
+                            const serverData = docSnap.data();
+                            const localLastUpdate = window.appData._lastUpdated || 0;
+                            const serverLastUpdate = serverData._lastUpdated || 0;
+                            localStorage.setItem('awPetshopData_backup', JSON.stringify(window.appData));
+                            if (localLastUpdate > serverLastUpdate) {
+                                window.updateStatus(true, "Syncing...");
+                                window.firebaseApp.save(window.appData);
+                            } else {
+                                window.appData = serverData;
+                                window.saveData(true);
+                                window.renderContent();
+                                window.updateStatus(true, "Updated from Server");
+                            }
+                        } else {
+                            setDoc(docRef, window.appData);
+                        }
+                    }, (error) => {
+                        window.updateStatus(false, "Error Conn");
+                    });
+                    window.updateStatus(true, "Connected");
+                    return true;
+                } catch (e) {
+                    alert("Koneksi Gagal: Cek Config");
+                    return false;
+                }
+            },
+            save: async (data) => {
+                if (!db) return;
+                try {
+                    window.updateSyncStatus("Menyimpan...");
+                    const docRef = doc(db, "aw_petshop_db", "main_data");
+                    await setDoc(docRef, data);
+                    window.updateSyncStatus("Tersimpan di Cloud");
+                } catch (e) {
+                    window.updateStatus(false, "Sync Failed");
+                }
+            },
+            disconnect: () => {
+                if(unsubscribe) unsubscribe();
+                db = null;
+                window.updateStatus(false);
+            }
+        };
+
+        const savedConfig = localStorage.getItem('firebaseConfig');
+        if(savedConfig) {
+            window.firebaseApp.init(JSON.parse(savedConfig));
+        }
+    </script>
+
+    <!-- APP LOGIC -->
+    <script>
+        // --- DATA ---
+        const DOCTORS = [ { id: 'navy', name: 'drh. Navy' }, { id: 'fitri', name: 'drh. Fitri' }, { id: 'lucia', name: 'drh. Lucia' }, { id: 'afna', name: 'drh. Afna' }, { id: 'erwin', name: 'drh. Erwin' } ];
+        const BRANCHES = [ { id: 'kreo', name: 'Klinik Kreo' }, { id: 'puribeta', name: 'Klinik Puribeta' }, { id: 'karangtengah', name: 'Klinik Karang Tengah' } ];
+        const SERVICES = [ { id: 1, name: 'Vaksin', price: 10000 }, { id: 2, name: 'Pemberian Obat Cacing', price: 5000 }, { id: 3, name: 'Scabies-Jamur', price: 10000 }, { id: 4, name: 'Tetes Kutu', price: 5000 }, { id: 5, name: 'Nebulisasi', price: 15000 }, { id: 6, name: 'Infrared', price: 10000 }, { id: 7, name: 'Pemeriksaan Mikroskop', price: 30000 }, { id: 8, name: 'Pemeriksaan Kebuntingan USG', price: 25000 }, { id: 9, name: 'Penanganan Telinga', price: 10000 }, { id: 10, name: 'Penanganan Myasis', price: 20000 }, { id: 11, name: 'Penanganan Luka Besar', price: 20000 }, { id: 12, name: 'Infus SC', price: 20000 }, { id: 13, name: 'Infus IV', price: 40000 }, { id: 14, name: 'Demam Anorexia', price: 15000 }, { id: 15, name: 'Batuk Pilek', price: 15000 }, { id: 16, name: 'Muntah Diare', price: 15000 }, { id: 17, name: 'Sariawan', price: 15000 }, { id: 18, name: 'Gangguan Mata', price: 15000 }, { id: 19, name: 'Pincang Trauma', price: 15000 }, { id: 20, name: 'Gangguan Saluran Kemih', price: 15000 }, { id: 21, name: 'Penyakit Kulit / Dermatitis', price: 15000 }, { id: 22, name: 'Otitis / Earmite', price: 15000 }, { id: 23, name: 'Penyakit Lainnya', price: 15000 }, { id: 24, name: 'Jasa Racik', price: 10000 }, { id: 25, name: 'Konsultasi', price: 25000 }, { id: 26, name: 'Oksigen', price: 15000 }, { id: 27, name: 'Hematologi', price: 30000 }, { id: 28, name: 'Pet Brooder', price: 15000 } ];
+        const OPS_SERVICES = [ { id: 'op1', name: 'OH', price: 150000 }, { id: 'op2', name: 'Kastrasi', price: 100000 }, { id: 'op3', name: 'Sesar', price: 250000 }, { id: 'op4', name: 'Pyometra / Hernia', price: 200000 }, { id: 'op5', name: 'Jahit Luka', price: 100000 }, { id: 'op6', name: 'Kateter Permanen', price: 150000 }, { id: 'op7', name: 'Evakuasi Urin', price: 50000 }, { id: 'op8', name: 'Enukleasi', price: 200000 }, { id: 'op9', name: 'Othematom', price: 150000 }, { id: 'op10', name: 'Amputasi', price: 800000 }, { id: 'op11', name: 'Monorchid Abdominal', price: 200000 }, { id: 'op12', name: 'Radical Mastectomy', price: 1000000 }, { id: 'op13', name: 'OH Dog', price: 550000 } ];
+        const RAWIN_SERVICES = [ { id: 'ri1', name: 'Rawat Inap (Hari)', price: 10000 }, { id: 'ri2', name: 'Infus IV', price: 40000 }, { id: 'ri3', name: 'Infus SC', price: 20000 }, { id: 'ri4', name: 'Nebulisasi & Oksigen', price: 15000 }, { id: 'ri5', name: 'P. Telinga', price: 10000 }, { id: 'ri6', name: 'Penanganan Luka & Myias', price: 20000 }, { id: 'ri7', name: 'Hematologi/Mikroskop', price: 30000 }, { id: 'ri8', name: 'Infrared', price: 10000 }, { id: 'ri9', name: 'Pet Brooder / P Anak', price: 15000 }, { id: 'ri10', name: 'Anti Parasit', price: 5000 }, { id: 'ri11', name: 'Koleksi Darah / USG', price: 25000 } ];
+        const MONTHS = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
+
+        // --- STATE ---
+        window.appData = { branches: {}, poliDist: {}, leaves: {}, ops: [], rawin: [], gapok: {}, nota: {}, _lastUpdated: 0 };
+        let currentTab = 'cabang'; 
+        let selectedBranch = 'kreo';
+        
+        // FIXED DATE INIT (LOCAL TIME)
+        const today = new Date();
+        const yyyy = today.getFullYear();
+        const mm = String(today.getMonth() + 1).padStart(2, '0');
+        const dd = String(today.getDate()).padStart(2, '0');
+        let inputDate = `${yyyy}-${mm}-${dd}`;
+
+        let selectedMonth = today.getMonth();
+        let selectedYear = today.getFullYear();
+        let cabangViewMode = 'form';
+
+        function init() {
+            loadData();
+            renderPeriodSelector();
+            renderTabs();
+            renderContent();
+            lucide.createIcons();
+        }
+
+        function loadData() {
+            const saved = localStorage.getItem('awPetshopData');
+            if (saved) window.appData = JSON.parse(saved);
+            else {
+                window.appData.ops = OPS_SERVICES.map(s => ({ ...s, dist: getEmptyDist() }));
+                window.appData.rawin = RAWIN_SERVICES.map(s => ({ ...s, dist: getEmptyDist() }));
+                window.appData.gapok = DOCTORS.reduce((acc, doc) => ({...acc, [doc.id]: 3500000}), {});
+            }
+            if(!window.appData.leaves) window.appData.leaves = {};
+            if(!window.appData.nota) window.appData.nota = {};
+            if(!window.appData.poliDist) window.appData.poliDist = {};
+            if(!window.appData._lastUpdated) window.appData._lastUpdated = Date.now();
+        }
+
+        window.saveData = function(skipCloud = false) {
+            window.appData._lastUpdated = Date.now();
+            localStorage.setItem('awPetshopData', JSON.stringify(window.appData));
+            if (!skipCloud && window.firebaseApp) {
+                window.firebaseApp.save(window.appData);
+            }
+        }
+
+        // --- UI UPDATES ---
+        window.updateStatus = function(online, msg) {
+            const el = document.getElementById('connection-status');
+            if(online) {
+                el.className = "text-[10px] bg-green-500 text-white px-2 rounded-full inline-block w-fit font-bold animate-pulse";
+                el.innerHTML = "● Online";
+                if(msg) document.getElementById('sync-status').innerText = msg;
+            } else {
+                el.className = "text-[10px] bg-slate-400 text-white px-2 rounded-full inline-block w-fit";
+                el.innerHTML = msg || "Offline";
+                document.getElementById('sync-status').innerText = "";
+            }
+        }
+        window.updateSyncStatus = function(msg) {
+            document.getElementById('sync-status').innerText = msg;
+        }
+
+        window.openConfigModal = function() {
+            document.getElementById('config-modal').classList.remove('hidden');
+            const current = localStorage.getItem('firebaseConfig');
+            if(current) document.getElementById('firebase-config-input').value = current;
+        }
+        window.closeConfigModal = function() {
+            document.getElementById('config-modal').classList.add('hidden');
+        }
+        window.saveFirebaseConfig = function() {
+            let val = document.getElementById('firebase-config-input').value.trim();
+            if(val.startsWith("const firebaseConfig =")) val = val.replace("const firebaseConfig =", "").trim();
+            if(val.endsWith(";")) val = val.slice(0, -1);
+            try {
+                const config = (new Function("return " + val))();
+                if(!config.apiKey) throw new Error();
+                localStorage.setItem('firebaseConfig', JSON.stringify(config));
+                window.firebaseApp.init(config);
+                closeConfigModal();
+                alert("Konfigurasi disimpan!");
+            } catch(e) {
+                alert("Format Config Salah!");
+            }
+        }
+        window.clearFirebaseConfig = function() {
+            if(confirm("Putuskan koneksi?")) {
+                localStorage.removeItem('firebaseConfig');
+                window.firebaseApp.disconnect();
+                closeConfigModal();
+            }
+        }
+
+        // --- PASTE EXCEL ---
+        window.openPasteModal = function() {
+            document.getElementById('paste-modal').classList.remove('hidden');
+            document.getElementById('paste-area').value = '';
+            document.getElementById('paste-area').focus();
+        }
+
+        window.processPasteData = function() {
+            const rawText = document.getElementById('paste-area').value.trim();
+            if(!rawText) return alert("Area paste masih kosong!");
+
+            const rows = rawText.split('\n').map(row => row.split('\t'));
+            const dates = getDatesInPeriod(); 
+            try {
+                const colLimit = Math.min(rows[0].length, dates.length);
+
+                for (let c = 0; c < colLimit; c++) {
+                    const date = dates[c];
+                    
+                    if (!window.appData.branches[date]) window.appData.branches[date] = {};
+                    if (!window.appData.branches[date][selectedBranch]) {
+                        window.appData.branches[date][selectedBranch] = { services: SERVICES.map(()=>0), clientCount: 0, animalCount: 0 };
+                    }
+                    
+                    const branchData = window.appData.branches[date][selectedBranch];
+
+                    if(rows[0] && rows[0][c] !== undefined) branchData.clientCount = parseInt(rows[0][c].replace(/[^0-9]/g, '')) || 0;
+                    if(rows[1] && rows[1][c] !== undefined) branchData.animalCount = parseInt(rows[1][c].replace(/[^0-9]/g, '')) || 0;
+
+                    SERVICES.forEach((svc, sIdx) => {
+                        const rowIdx = sIdx + 2;
+                        if(rows[rowIdx] && rows[rowIdx][c] !== undefined) {
+                            branchData.services[sIdx] = parseInt(rows[rowIdx][c].replace(/[^0-9]/g, '')) || 0;
+                        }
+                    });
+                }
+                
+                window.saveData();
+                document.getElementById('paste-modal').classList.add('hidden');
+                window.renderContent();
+                alert("Data berhasil diproses dan disimpan!");
+
+            } catch (e) {
+                console.error(e);
+                alert("Terjadi kesalahan saat memproses data. Pastikan format copy sesuai petunjuk.");
+            }
+        }
+
+        // --- BACKUP RESTORE ---
+        window.exportData = function() {
+            const dataStr = JSON.stringify(window.appData);
+            const dataUri = 'data:application/json;charset=utf-8,'+ encodeURIComponent(dataStr);
+            const linkElement = document.createElement('a');
+            linkElement.setAttribute('href', dataUri);
+            linkElement.setAttribute('download', 'backup_aw_petshop_' + new Date().toISOString().split('T')[0] + '.json');
+            linkElement.click();
+        }
+        window.importData = function(input) {
+            const file = input.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                try {
+                    const importedData = JSON.parse(e.target.result);
+                    if (importedData && typeof importedData === 'object') {
+                        window.appData = importedData;
+                        window.appData._lastUpdated = Date.now(); 
+                        window.saveData();
+                        location.reload();
+                        alert('Data berhasil di-import!');
+                    }
+                } catch (error) { alert('Gagal import file.'); }
+            };
+            reader.readAsText(file);
+            input.value = ''; 
+        }
+        window.restoreBackup = function() {
+            const backup = localStorage.getItem('awPetshopData_backup');
+            if(!backup) return alert("Tidak ada data backup.");
+            if(confirm("Restore backup terakhir?")) {
+                window.appData = JSON.parse(backup);
+                window.appData._lastUpdated = Date.now(); 
+                window.saveData();
+                location.reload();
+            }
+        }
+        window.resetAllData = function() {
+            if(confirm("PERINGATAN: Hapus SEMUA data?")) {
+                localStorage.removeItem('awPetshopData');
+                localStorage.removeItem('awPetshopData_backup');
+                location.reload();
+            }
+        }
+
+        // --- HELPERS ---
+        function getEmptyDist() { return DOCTORS.reduce((acc, doc) => ({...acc, [doc.id]: 0}), {}); }
+        function formatCurrency(val) { return new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(val); }
+        function isInPeriod(dateStr) {
+            const d = new Date(dateStr);
+            const checkDate = d.getDate();
+            const checkMonth = d.getMonth();
+            const checkYear = d.getFullYear();
+            let prevMonth = selectedMonth - 1, prevYear = selectedYear;
+            if (prevMonth < 0) { prevMonth = 11; prevYear = selectedYear - 1; }
+            if (checkYear === selectedYear && checkMonth === selectedMonth) return checkDate <= 25;
+            if (checkYear === prevYear && checkMonth === prevMonth) return checkDate >= 26;
+            return false;
+        }
+        
+        function getDatesInPeriod() {
+            const dates = [];
+            let startMonth = selectedMonth - 1;
+            let startYear = selectedYear;
+            if(startMonth < 0) { startMonth = 11; startYear--; }
+            
+            const startDate = new Date(startYear, startMonth, 26);
+            const endDate = new Date(selectedYear, selectedMonth, 25);
+            
+            let current = new Date(startDate);
+            while(current <= endDate) {
+                const y = current.getFullYear();
+                const m = String(current.getMonth() + 1).padStart(2, '0');
+                const d = String(current.getDate()).padStart(2, '0');
+                dates.push(`${y}-${m}-${d}`);
+                
+                current.setDate(current.getDate() + 1);
+            }
+            return dates;
+        }
+        function getPeriodKey() { return `${selectedYear}-${selectedMonth}`; }
+
+        function renderPeriodSelector() {
+            const m = document.getElementById('period-month');
+            m.innerHTML = MONTHS.map((x, i) => `<option value="${i}" ${i===selectedMonth?'selected':''}>${x}</option>`).join('');
+            m.addEventListener('change', e => { selectedMonth = parseInt(e.target.value); selectedYear = parseInt(document.getElementById('period-year').value); renderContent(); });
+            document.getElementById('period-year').addEventListener('change', e => { selectedYear = parseInt(e.target.value); renderContent(); });
+        }
+
+        function renderTabs() {
+            const tabs = [
+                { id: 'cabang', icon: 'store', label: 'Input Cabang' },
+                { id: 'poli', icon: 'users', label: 'Insentif Poli' },
+                { id: 'operasi', icon: 'scissors', label: 'Operasi' },
+                { id: 'rawin', icon: 'bed-double', label: 'Rawat Inap' },
+                { id: 'cuti', icon: 'palmtree', label: 'Dokter Cuti' },
+                { id: 'nota', icon: 'banknote', label: 'Nota Klinik' },
+                { id: 'gaji', icon: 'wallet', label: 'Rekap Gaji' }
+            ];
+            document.getElementById('nav-tabs').innerHTML = tabs.map(t => 
+                `<button onclick="switchTab('${t.id}')" class="flex items-center gap-2 px-4 py-3 text-sm font-medium transition-colors ${currentTab === t.id ? 'tab-active' : 'tab-inactive'}"><i data-lucide="${t.icon}" class="w-4 h-4"></i> ${t.label}</button>`
+            ).join('');
+            lucide.createIcons();
+        }
+        window.switchTab = function(id) { currentTab = id; renderTabs(); renderContent(); }
+
+        window.renderContent = function() {
+            const c = document.getElementById('main-content');
+            c.innerHTML = '';
+            if (currentTab === 'cabang') renderCabangInput(c);
+            else if (currentTab === 'poli') renderPoliInput(c);
+            else if (currentTab === 'operasi') renderServiceInput(c, 'ops', window.appData.ops, 'Input Data Operasi', 'teal');
+            else if (currentTab === 'rawin') renderServiceInput(c, 'rawin', window.appData.rawin, 'Input Data Rawat Inap', 'orange');
+            else if (currentTab === 'cuti') renderLeaveInput(c);
+            else if (currentTab === 'nota') renderNota(c);
+            else if (currentTab === 'gaji') renderGaji(c);
+            lucide.createIcons();
+        }
+
+        // --- CALCULATION LOGIC ---
+        function calculatePoliTotals(period) {
+            const totals = {};
+            SERVICES.forEach(s => totals[s.id] = 0);
+            const dates = getDatesInPeriod();
+            dates.forEach(date => {
+                if(window.appData.branches[date]) {
+                    BRANCHES.forEach(b => {
+                        const bd = window.appData.branches[date][b.id];
+                        if(bd && bd.services) bd.services.forEach((v, i) => totals[SERVICES[i].id] += (v||0));
+                    });
+                }
+            });
+            return totals;
+        }
+
+        function calculateLeaveImpact() {
+            const result = {};
+            DOCTORS.forEach(d => result[d.id] = { deduction: 0, extra: 0 });
+            const dates = getDatesInPeriod();
+            const DEDUCTION_RATE = 0.2;
+            dates.forEach(date => {
+                const absentDocs = DOCTORS.filter(d => (window.appData.leaves[d.id] || []).includes(date));
+                if(absentDocs.length === 0) return;
+                let dailyTotal = 0;
+                if(window.appData.branches[date]) {
+                    BRANCHES.forEach(b => {
+                        const bd = window.appData.branches[date][b.id];
+                        if(bd && bd.services) bd.services.forEach((count, idx) => dailyTotal += (count || 0) * SERVICES[idx].price);
+                    });
+                }
+                if(dailyTotal > 0) {
+                    const baseShare = dailyTotal / DOCTORS.length; 
+                    const presentDocs = DOCTORS.filter(d => !absentDocs.map(x=>x.id).includes(d.id));
+                    let pool = 0;
+                    absentDocs.forEach(d => {
+                        const ded = baseShare; // FULL DEDUCTION
+                        result[d.id].deduction += baseShare; 
+                        pool += baseShare;
+                    });
+                    const extra = presentDocs.length > 0 ? pool / presentDocs.length : 0;
+                    presentDocs.forEach(d => result[d.id].extra += extra);
+                }
+            });
+            return result;
+        }
+
+        function calculateFinalIncentives(docId) {
+            const periodKey = getPeriodKey();
+            let poliInfo = 0, opsInfo = 0, rawinInfo = 0;
+            
+            // 1. Poli: Flat Share (Total / 5) from Input Cabang
+            const totals = calculatePoliTotals(periodKey);
+            let totalPoliRevenue = 0;
+            SERVICES.forEach(s => {
+                totalPoliRevenue += (totals[s.id] || 0) * s.price;
+            });
+            poliInfo = totalPoliRevenue / DOCTORS.length;
+
+            // 2. Ops & Rawin (Manual)
+            window.appData.ops.forEach(s => opsInfo += (s.dist[docId] || 0) * s.price);
+            window.appData.rawin.forEach(s => rawinInfo += (s.dist[docId] || 0) * s.price);
+            
+            // 3. Cuti Logic
+            const leaveData = calculateLeaveImpact();
+            const cutiDeduction = leaveData[docId].deduction; 
+            const cutiExtra = leaveData[docId].extra;
+            
+            // TOTAL = Flat Poli + Ops + Rawin + Extra - Deduction
+            const total = poliInfo + opsInfo + rawinInfo + cutiExtra - cutiDeduction;
+            
+            return { poliInfo, opsInfo, rawinInfo, cutiDeduction, cutiExtra, total };
+        }
+
+        // --- GLOBAL WRAPPERS ---
+        window.updBranchStat = function(k,v) { if(!appData.branches[inputDate]) appData.branches[inputDate]={}; if(!appData.branches[inputDate][selectedBranch]) appData.branches[inputDate][selectedBranch]={services:[],clientCount:0,animalCount:0}; appData.branches[inputDate][selectedBranch][k]=parseInt(v)||0; saveData(); }
+        window.updBranchSvc = function(i,v) { if(!appData.branches[inputDate]) appData.branches[inputDate]={}; if(!appData.branches[inputDate][selectedBranch]) appData.branches[inputDate][selectedBranch]={services:[],clientCount:0,animalCount:0}; appData.branches[inputDate][selectedBranch].services[i]=parseInt(v)||0; saveData(); }
+        window.updPoliDist = function(pk, sid, did, val) {
+            if(!appData.poliDist[pk]) appData.poliDist[pk] = {};
+            if(!appData.poliDist[pk][sid]) {
+                const totals = calculatePoliTotals(pk);
+                const base = Math.floor((totals[sid]||0)/5);
+                appData.poliDist[pk][sid] = {};
+                DOCTORS.forEach(d => appData.poliDist[pk][sid][d.id] = base);
+            }
+            appData.poliDist[pk][sid][did] = parseInt(val)||0;
+            saveData();
+            renderContent();
+        }
+        window.addCustomService = function(t) { appData[t].push({ id: 'm_'+Date.now(), name: 'Tindakan Baru', price: 0, dist: getEmptyDist(), isCustom: true }); saveData(); renderContent(); }
+        window.deleteService = function(t, i) { if(confirm('Hapus?')){ appData[t].splice(i,1); saveData(); renderContent(); } }
+        window.updateServiceDetail = function(t, i, f, v) { appData[t][i][f] = f==='price'?(parseInt(v)||0):v; saveData(); }
+        window.updateGenericDist = function(t, i, d, v) { appData[t][i].dist[d] = parseInt(v)||0; saveData(); }
+        window.addLeave = function() {
+            const doc = document.getElementById('l-doc').value;
+            const startDateInput = document.getElementById('l-start-date');
+            const endDateInput = document.getElementById('l-end-date');
+            
+            if (!startDateInput || !endDateInput) { console.error("Input not found"); return; }
+            const startDateStr = startDateInput.value;
+            const endDateStr = endDateInput.value;
+
+            if(!startDateStr || !endDateStr) return alert('Harap pilih tanggal!');
+            if(startDateStr > endDateStr) return alert('Tanggal selesai salah!');
+
+            const start = new Date(startDateStr);
+            const end = new Date(endDateStr);
+            if(!window.appData.leaves[doc]) window.appData.leaves[doc] = [];
+            
+            let addedCount = 0;
+            let current = new Date(start);
+            while (current <= end) {
+                const y = current.getFullYear();
+                const m = String(current.getMonth() + 1).padStart(2, '0');
+                const d = String(current.getDate()).padStart(2, '0');
+                const dateStr = `${y}-${m}-${d}`;
+                if(isInPeriod(dateStr) && !window.appData.leaves[doc].includes(dateStr)) {
+                    window.appData.leaves[doc].push(dateStr);
+                    addedCount++;
+                }
+                current.setDate(current.getDate() + 1);
+            }
+            if (addedCount > 0) { saveData(); renderContent(); alert(`+${addedCount} hari cuti.`); } 
+            else { alert('Tidak ada tanggal baru (cek periode).'); }
+        }
+        window.remLeave = function(d, date) { if(confirm('Hapus?')) { appData.leaves[d] = appData.leaves[d].filter(x=>x!==date); saveData(); renderContent(); } }
+        window.updNota = function(bid,k,v){ if(!appData.nota[inputDate]) appData.nota[inputDate]={}; if(!appData.nota[inputDate][bid]) appData.nota[inputDate][bid]={poli:0,ops:0,rawin:0}; appData.nota[inputDate][bid][k]=parseInt(v)||0; saveData(); renderContent(); }
+        window.printSlip = function(id) {
+            const d = DOCTORS.find(x=>x.id===id);
+            const ins = calculateFinalIncentives(id);
+            const g = appData.gapok[id]||0;
+            const t = ins.total + g;
+            document.getElementById('slip-container').innerHTML = `
+            <div class="text-center mb-6"><h1 class="text-2xl font-bold uppercase">AW Petshop</h1><p class="text-xs text-slate-500 mt-1">Jl. HOS Cokroaminoto No.54A, Tangerang</p><hr class="my-4 border-slate-800"></div>
+            <div class="flex justify-between text-sm mb-6"><div><p class="text-slate-500 text-xs uppercase">Nama</p><p class="font-bold">${d.name}</p></div><div class="text-right"><p class="text-slate-500 text-xs uppercase">Periode</p><p class="font-bold">${MONTHS[selectedMonth]} ${selectedYear}</p></div></div>
+            <table class="w-full text-sm mb-8"><tr class="border-b border-dashed"><td class="py-2">Gaji Pokok</td><td class="py-2 text-right font-medium">${formatCurrency(g)}</td></tr>
+            <tr class="border-b border-dashed"><td class="py-2">Insentif Poli (Flat)</td><td class="py-2 text-right font-medium">${formatCurrency(ins.poliInfo)}</td></tr>
+            ${ins.cutiExtra > 0 ? `<tr class="border-b border-dashed"><td class="py-2 text-green-600">Extra Cuti (Dari Rekan)</td><td class="py-2 text-right font-medium text-green-600">+${formatCurrency(ins.cutiExtra)}</td></tr>` : ''}
+            ${ins.cutiDeduction > 0 ? `<tr class="border-b border-dashed"><td class="py-2 text-red-600">Potongan Cuti (100%)</td><td class="py-2 text-right font-medium text-red-600">-${formatCurrency(ins.cutiDeduction)}</td></tr>` : ''}
+            <tr class="border-b border-dashed"><td class="py-2">Insentif Operasi</td><td class="py-2 text-right font-medium">${formatCurrency(ins.opsInfo)}</td></tr>
+            <tr class="border-b border-dashed"><td class="py-2">Insentif Rawin</td><td class="py-2 text-right font-medium">${formatCurrency(ins.rawinInfo)}</td></tr>
+            <tr class="text-lg font-bold"><td class="pt-4">Total Diterima</td><td class="pt-4 text-right">${formatCurrency(t)}</td></tr></table>
+            <div class="flex justify-between text-xs text-center mt-12"><div><p class="mb-12">Penerima</p><p class="font-bold underline">${d.name}</p></div><div><p class="mb-12">Management</p><p class="font-bold underline">AW Petshop</p></div></div>
+            <div class="mt-8 flex justify-center gap-4 no-print"><button onclick="document.getElementById('slip-modal').classList.add('hidden')" class="border px-4 py-2 rounded">Tutup</button><button onclick="window.print()" class="bg-teal-600 text-white px-6 py-2 rounded shadow">Cetak</button></div>`;
+            document.getElementById('slip-modal').classList.remove('hidden');
+        }
+        
+        // --- RENDER FUNCTIONS ---
+        function renderCabangInput(c) {
+            const d = appData.branches[inputDate] || {};
+            const bd = d[selectedBranch] || { clientCount:0, animalCount:0, services: SERVICES.map(()=>0) };
+            const warn = !isInPeriod(inputDate) ? `<div class="mb-4 p-3 bg-yellow-50 text-yellow-800 border border-yellow-200 rounded text-sm flex gap-2"><i data-lucide="alert-circle" class="w-4 h-4"></i> Tanggal ini diluar periode gaji yang dipilih.</div>` : '';
+            
+            const formHtml = `<div class="grid grid-cols-2 gap-4 mb-6"><div class="bg-blue-50 p-3 rounded flex justify-between items-center text-blue-700 font-bold"><span>Klien</span><input type="number" min="0" value="${bd.clientCount}" onchange="updBranchStat('clientCount',this.value)" class="w-20 text-center border rounded"></div><div class="bg-orange-50 p-3 rounded flex justify-between items-center text-orange-700 font-bold"><span>Hewan</span><input type="number" min="0" value="${bd.animalCount}" onchange="updBranchStat('animalCount',this.value)" class="w-20 text-center border rounded"></div></div><div class="overflow-x-auto max-h-[60vh]"><table class="w-full text-sm"><thead class="bg-indigo-50 text-left sticky top-0"><tr><th class="p-3">Layanan</th><th class="p-3 w-32 text-center">Jumlah</th></tr></thead><tbody>${SERVICES.map((s,i)=>`<tr class="border-b hover:bg-slate-50"><td class="p-2">${s.name}</td><td class="p-2"><input type="number" min="0" value="${bd.services[i]||''}" onchange="updBranchSvc(${i},this.value)" class="w-full text-center border rounded p-1 font-bold text-indigo-700"></td></tr>`).join('')}</tbody></table></div>`;
+            
+            const dates = getDatesInPeriod();
+            let tableHtml = '';
+            if(cabangViewMode === 'table') {
+                tableHtml = `<div class="overflow-x-auto border rounded"><table class="excel-table w-full border-collapse"><thead class="bg-slate-100"><tr><th class="sticky left-0 z-20 bg-slate-100">KASUS</th>${dates.map(d => `<th class="text-center min-w-[30px]">${new Date(d).getDate()}</th>`).join('')}</tr></thead><tbody><tr class="bg-blue-50"><td class="sticky left-0 bg-blue-50 font-bold text-blue-700">Jumlah Klien</td>${dates.map(d => `<td class="${(appData.branches[d]?.[selectedBranch]?.clientCount||0)>0?'font-bold text-blue-700':''}">${(appData.branches[d]?.[selectedBranch]?.clientCount||0)||''}</td>`).join('')}</tr><tr class="bg-orange-50 border-b-2 border-slate-300"><td class="sticky left-0 bg-orange-50 font-bold text-orange-700">Jumlah Hewan</td>${dates.map(d => `<td class="${(appData.branches[d]?.[selectedBranch]?.animalCount||0)>0?'font-bold text-orange-700':''}">${(appData.branches[d]?.[selectedBranch]?.animalCount||0)||''}</td>`).join('')}</tr>${SERVICES.map((s,idx)=>`<tr><td class="sticky left-0 bg-white font-medium">${s.name}</td>${dates.map(d=>`<td class="${(appData.branches[d]?.[selectedBranch]?.services[idx]||0)>0?'bg-indigo-50 font-bold text-indigo-700':''}">${(appData.branches[d]?.[selectedBranch]?.services[idx]||0)||''}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+            }
+            c.innerHTML = `<div class="bg-white rounded-lg shadow p-6 animate-fade-in"><div class="flex flex-col md:flex-row justify-between mb-6 gap-4 border-b pb-4"><div><h2 class="text-lg font-bold text-slate-700">Input Harian Cabang</h2><p class="text-sm text-slate-500">Input akan otomatis dihitung ke Poli.</p></div><div class="flex gap-4 items-center"><div class="flex bg-slate-100 rounded p-1 mr-4"><button onclick="cabangViewMode='form';renderContent()" class="px-3 py-1 rounded text-xs font-bold ${cabangViewMode==='form'?'bg-white shadow text-teal-700':'text-slate-500'}">Input Harian</button><button onclick="cabangViewMode='table';renderContent()" class="px-3 py-1 rounded text-xs font-bold ${cabangViewMode==='table'?'bg-white shadow text-teal-700':'text-slate-500'}">Rekap Tabel</button><button onclick="openPasteModal()" class="px-3 py-1 rounded text-xs font-bold text-green-600 hover:bg-green-50 ml-1" title="Paste Data Excel"><i data-lucide="clipboard" class="w-4 h-4 inline"></i> Paste Excel</button></div><div class="flex items-center gap-2 bg-indigo-50 p-2 rounded border border-indigo-100"><i data-lucide="building" class="w-5 h-5 text-indigo-600"></i><select onchange="selectedBranch=this.value;renderContent()" class="bg-transparent font-bold text-indigo-700 outline-none">${BRANCHES.map(b=>`<option value="${b.id}" ${selectedBranch===b.id?'selected':''}>${b.name}</option>`).join('')}</select></div>${cabangViewMode==='form'?`<input type="date" value="${inputDate}" onchange="inputDate=this.value;renderContent()" class="border p-2 rounded font-medium">`:''}</div></div>${warn}${cabangViewMode==='form'?formHtml:tableHtml}</div>`;
+        }
+
+        function renderPoliInput(c) {
+            const pk = getPeriodKey();
+            const totals = calculatePoliTotals(pk);
+            let tc=0, ta=0; Object.keys(appData.branches).forEach(d=>{if(isInPeriod(d)) BRANCHES.forEach(b=>{const x=appData.branches[d][b.id]; if(x){tc+=x.clientCount||0; ta+=x.animalCount||0;}})});
+            if(!appData.poliDist[pk]) appData.poliDist[pk]={};
+            
+            // --- NEW REKAP TABLE HEADER ---
+            const rekapHtml = `
+            <div class="overflow-x-auto mt-6 border-t pt-6">
+                <h3 class="text-md font-bold text-slate-700 mb-3">Rekap Data Distribusi Poli</h3>
+                <table class="excel-table w-full border-collapse text-sm">
+                    <thead class="bg-slate-100 text-slate-700">
+                        <tr>
+                            <th>Layanan</th>
+                            <th>Total Kasus</th>
+                            <th>Jml Dokter</th>
+                            <th>Hasil Bagi</th>
+                            <th>Sisa (Math)</th>
+                            ${DOCTORS.map(d => `<th>${d.name}</th>`).join('')}
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${SERVICES.map((s, i) => {
+                            const total = totals[s.id];
+                            const distMap = appData.poliDist[pk][s.id] || {};
+                            const quotient = Math.floor(total / 5);
+                            const remainder = total % 5;
+                            
+                            // Current distributed values (default or manual)
+                            const rowDist = DOCTORS.map(d => distMap[d.id] !== undefined ? distMap[d.id] : quotient);
+                            const allocated = rowDist.reduce((a,b) => a + b, 0);
+                            const allocDiff = total - allocated;
+                            
+                            return `
+                            <tr class="${allocDiff !== 0 ? 'bg-red-50' : ''}">
+                                <td class="text-left font-medium">${s.name}</td>
+                                <td class="font-bold">${total}</td>
+                                <td>5</td>
+                                <td>${quotient}</td>
+                                <td>${remainder}</td>
+                                ${DOCTORS.map((d, idx) => `
+                                    <td class="${rowDist[idx] !== quotient ? 'font-bold text-blue-600' : ''}">${rowDist[idx]}</td>
+                                `).join('')}
+                            </tr>`;
+                        }).join('')}
+                    </tbody>
+                </table>
+            </div>`;
+
+            const inputTableHtml = `
+            <div class="overflow-x-auto mb-6">
+                <h3 class="text-md font-bold text-slate-700 mb-3">Input Distribusi Manual</h3>
+                <table class="w-full text-sm border-collapse">
+                    <thead class="bg-slate-100"><tr><th class="p-3 text-left">Layanan</th><th class="p-3">Total</th><th class="p-3">Sisa</th>${DOCTORS.map(d=>`<th class="p-3">${d.name}</th>`).join('')}</tr></thead>
+                    <tbody>${SERVICES.map((s,i)=>{const t=totals[s.id]; const dist=appData.poliDist[pk][s.id]||{}; const rowDist=DOCTORS.map(d=>dist[d.id]!==undefined?dist[d.id]:Math.floor(t/5)); const sisa=t-rowDist.reduce((a,b)=>a+b,0); return `<tr class="border-b hover:bg-slate-50"><td class="p-2 font-medium">${s.name}</td><td class="p-2 text-center font-bold bg-teal-50">${t}</td><td class="p-2 text-center ${sisa!==0?'text-red-600 font-bold':'text-slate-400'}">${sisa!==0?sisa:'-'}</td>${DOCTORS.map((d,di)=>`<td class="p-2"><input type="number" min="0" value="${rowDist[di]}" onchange="updPoliDist('${pk}',${s.id},'${d.id}',this.value)" class="w-full text-center border rounded p-1"></td>`).join('')}</tr>`}).join('')}</tbody>
+                </table>
+            </div>`;
+
+            c.innerHTML=`
+            <div class="bg-white rounded-lg shadow p-6 animate-fade-in">
+                <h2 class="text-lg font-bold text-slate-700 mb-2">Insentif Poli (${MONTHS[selectedMonth]} ${selectedYear})</h2>
+                <p class="text-sm text-slate-500 mb-6">Manual Distribusi (Hanya untuk data, tidak masuk gaji).</p>
+                
+                <div class="grid grid-cols-2 gap-4 mb-6">
+                    <div class="bg-slate-100 p-4 rounded text-center"><div class="text-xs">Total Klien</div><div class="text-2xl font-bold">${tc}</div></div>
+                    <div class="bg-slate-100 p-4 rounded text-center"><div class="text-xs">Total Hewan</div><div class="text-2xl font-bold">${ta}</div></div>
+                </div>
+                
+                ${inputTableHtml}
+                ${rekapHtml}
+            </div>`;
+        }
+
+        function renderServiceInput(c, t, arr, title, col) {
+            const allowManual = t === 'ops' || t === 'rawin';
+            c.innerHTML=`<div class="bg-white rounded-lg shadow p-6 animate-fade-in"><h2 class="text-lg font-bold text-slate-700 mb-4">${title}</h2><div class="overflow-x-auto"><table class="w-full text-sm border-collapse"><thead class="bg-${col}-50"><tr><th class="p-3 text-left">Jenis Tindakan</th><th class="p-3 text-right">Insentif</th>${DOCTORS.map(d=>`<th class="p-3 text-center">${d.name}</th>`).join('')}</tr></thead><tbody>${arr.map((x,i)=>`<tr class="border-b hover:bg-slate-50"><td class="p-2 font-medium">${x.isCustom?`<div class="flex items-center gap-2"><button onclick="deleteService('${t}',${i})" class="text-red-500"><i data-lucide="trash-2" class="w-3 h-3"></i></button><input type="text" value="${x.name}" onchange="updateServiceDetail('${t}',${i},'name',this.value)" class="border rounded p-1 text-sm w-full"></div>`:x.name}</td><td class="p-2 text-right text-slate-500">${x.isCustom?`<input type="number" value="${x.price}" onchange="updateServiceDetail('${t}',${i},'price',this.value)" class="border rounded p-1 text-sm w-24 text-right">`:formatCurrency(x.price)}</td>${DOCTORS.map(d=>`<td class="p-2"><input type="number" min="0" value="${x.dist[d.id]||''}" onchange="updateGenericDist('${t}',${i},'${d.id}',this.value)" class="w-full text-center border rounded p-1 ${x.dist[d.id]>0?`bg-${col}-50 font-bold`:''}"></td>`).join('')}</tr>`).join('')}</tbody></table></div>${allowManual?`<div class="mt-4 border-t pt-4"><button onclick="addCustomService('${t}')" class="flex items-center gap-2 text-teal-600 font-bold px-4 py-2 rounded hover:bg-teal-50"><i data-lucide="plus-circle" class="w-5 h-5"></i> Tambah Manual</button></div>`:''}</div>`;
+        }
+
+        function renderLeaveInput(c) {
+            const dates = getDatesInPeriod();
+            const leaveDetails = {}; DOCTORS.forEach(d => leaveDetails[d.id] = SERVICES.map(() => 0));
+            dates.forEach(date => { if(appData.branches[date]) { const absentDocs=DOCTORS.filter(d=>(appData.leaves[d.id]||[]).includes(date)); if(absentDocs.length>0){ const daily=SERVICES.map(()=>0); BRANCHES.forEach(b=>{ const bd=appData.branches[date][b.id]; if(bd&&bd.services) bd.services.forEach((c,i)=>daily[i]+=c||0)}); daily.forEach((cnt,i)=>{if(cnt>0){const share=(cnt*SERVICES[i].price)/DOCTORS.length; absentDocs.forEach(d=>leaveDetails[d.id][i]+=share)}}) } } });
+            const docsWithLeaves = DOCTORS.filter(d => (appData.leaves[d.id]||[]).some(l=>isInPeriod(l)));
+            
+            let tableContent = '';
+            if(docsWithLeaves.length===0) tableContent='<tr><td colspan="10" class="p-4 text-center italic text-slate-400">Tidak ada cuti.</td></tr>';
+            else {
+                SERVICES.forEach((s,i)=>{ tableContent+=`<tr><td class="border p-2 text-xs">${i+1}</td><td class="border p-2 font-medium text-xs">${s.name}</td><td class="border p-2 text-right text-xs">${formatCurrency(s.price)}</td>${docsWithLeaves.map(d=>`<td class="border p-2 text-right text-xs">${leaveDetails[d.id][i]>0?formatCurrency(leaveDetails[d.id][i]).replace('Rp',''):'-'}</td>`).join('')}</tr>` });
+                tableContent+=`<tr class="bg-orange-100 font-bold text-xs"><td colspan="3" class="border p-2 text-right">TOTAL</td>${docsWithLeaves.map(d=>`<td class="border p-2 text-right">${formatCurrency(leaveDetails[d.id].reduce((a,b)=>a+b,0)).replace('Rp','')}</td>`).join('')}</tr>`;
+                tableContent+=`<tr class="bg-red-50 text-red-700 font-bold text-xs"><td colspan="3" class="border p-2 text-right">POTONGAN (100%)</td>${docsWithLeaves.map(d=>`<td class="border p-2 text-right">-${formatCurrency(leaveDetails[d.id].reduce((a,b)=>a+b,0)).replace('Rp','')}</td>`).join('')}</tr>`;
+                tableContent+=`<tr class="bg-blue-50 text-blue-700 font-bold text-xs"><td colspan="3" class="border p-2 text-right">UTK DR LAIN</td>${docsWithLeaves.map(d=>`<td class="border p-2 text-right">${formatCurrency((leaveDetails[d.id].reduce((a,b)=>a+b,0))/4).replace('Rp','')}</td>`).join('')}</tr>`;
+            }
+
+            c.innerHTML = `<div class="space-y-6 animate-fade-in"><div class="bg-white rounded shadow p-6"><h2 class="text-lg font-bold text-slate-700 mb-2">Input Tanggal Cuti</h2><div class="flex gap-4 items-end mb-4 p-4 bg-slate-50 rounded border"><div><label class="text-xs font-bold text-slate-500">Dokter</label><select id="l-doc" class="border p-2 rounded w-40">${DOCTORS.map(d=>`<option value="${d.id}">${d.name}</option>`)}</select></div>
+            <div><label class="text-xs font-bold text-slate-500">Mulai Cuti</label><input type="date" id="l-start-date" min="${getDatesInPeriod()[0]}" max="${getDatesInPeriod()[getDatesInPeriod().length-1]}" class="border p-2 rounded"></div>
+            <div><label class="text-xs font-bold text-slate-500">Selesai Cuti</label><input type="date" id="l-end-date" min="${getDatesInPeriod()[0]}" max="${getDatesInPeriod()[getDatesInPeriod().length-1]}" class="border p-2 rounded"></div>
+            <button onclick="addLeave()" class="bg-orange-600 text-white px-4 py-2 rounded font-bold hover:bg-orange-700"><i data-lucide="plus" class="w-4 h-4"></i></button></div><div class="flex flex-wrap gap-2">${DOCTORS.map(d=>{ const l=(appData.leaves[d.id]||[]).filter(x=>isInPeriod(x)).sort(); if(l.length===0)return''; return `<div class="text-xs border p-2 rounded bg-white"><span class="font-bold">${d.name}:</span> ${l.map(x=>`<span class="bg-slate-100 px-1 rounded mx-1">${new Date(x).getDate()} <button onclick="remLeave('${d.id}','${x}')" class="text-red-500">&times;</button></span>`).join('')}</div>`}).join('')}</div></div><div class="bg-white rounded shadow p-6 overflow-x-auto"><h3 class="font-bold text-slate-700 mb-4 uppercase text-sm">Rekapitulasi (Saat Cuti)</h3><table class="w-full border-collapse excel-table text-slate-700"><thead class="bg-orange-200 text-orange-900"><tr><th class="w-10">NO</th><th class="text-left">KASUS</th><th class="text-right w-24">INSENTIF</th>${docsWithLeaves.map(d=>`<th class="text-right w-32">${d.name.toUpperCase()}</th>`).join('')}</tr></thead><tbody>${tableContent}</tbody></table></div></div>`;
+        }
+
+        function renderNota(c) {
+            if(!appData.nota[inputDate]) appData.nota[inputDate]={};
+            BRANCHES.forEach(b=>{ if(!appData.nota[inputDate][b.id]) appData.nota[inputDate][b.id]={poli:0,ops:0,rawin:0}});
+            const dates=getDatesInPeriod();
+            const sum={kreo:{poli:0,ops:0,rawin:0},puribeta:{poli:0,ops:0,rawin:0},karangtengah:{poli:0,ops:0,rawin:0},total:0};
+            dates.forEach(d=>{ if(appData.nota[d]) BRANCHES.forEach(b=>{ if(appData.nota[d][b.id]){ const x=appData.nota[d][b.id]; sum[b.id].poli+=(x.poli||0); sum[b.id].ops+=(x.ops||0); sum[b.id].rawin+=(x.rawin||0); }}) });
+            BRANCHES.forEach(b=>sum.total+=sum[b.id].poli+sum[b.id].ops+sum[b.id].rawin);
+            
+            if(!appData.nota[inputDate]) appData.nota[inputDate]={}; BRANCHES.forEach(b=>{ if(!appData.nota[inputDate][b.id]) appData.nota[inputDate][b.id]={poli:0,ops:0,rawin:0}});
+
+            c.innerHTML=`<div class="space-y-6"><div class="bg-white rounded shadow p-6"><div class="flex justify-between mb-4"><h2 class="font-bold text-lg text-slate-700">Input Nota Harian</h2><input type="date" value="${inputDate}" onchange="inputDate=this.value;renderContent()" class="border p-1 rounded"></div><div class="grid grid-cols-3 gap-4">${BRANCHES.map(b=>`<div class="border p-3 rounded bg-slate-50"><div class="font-bold text-center border-b mb-2">${b.name}</div><div class="space-y-2"><div><label class="text-xs font-bold">Poli</label><input type="number" value="${appData.nota[inputDate][b.id].poli||''}" onchange="updNota('${b.id}','poli',this.value)" class="w-full border p-1 text-right rounded"></div><div><label class="text-xs font-bold">Ops</label><input type="number" value="${appData.nota[inputDate][b.id].ops||''}" onchange="updNota('${b.id}','ops',this.value)" class="w-full border p-1 text-right rounded"></div><div><label class="text-xs font-bold">Rawin</label><input type="number" value="${appData.nota[inputDate][b.id].rawin||''}" onchange="updNota('${b.id}','rawin',this.value)" class="w-full border p-1 text-right rounded"></div></div></div>`).join('')}</div></div><div class="bg-white rounded shadow p-6"><h3 class="font-bold mb-4 text-slate-700">Rangkuman</h3><table class="w-full text-sm"><thead class="bg-slate-800 text-white"><tr><th>Kategori</th>${BRANCHES.map(b=>`<th class="text-right p-2">${b.name.replace('Klinik ','')}</th>`).join('')}<th class="text-right p-2">Total</th></tr></thead><tbody><tr class="border-b"><td class="p-2 font-bold">Poli</td>${BRANCHES.map(b=>`<td class="text-right">${formatCurrency(sum[b.id].poli)}</td>`).join('')}<td class="text-right bg-slate-50">-</td></tr><tr class="border-b"><td class="p-2 font-bold">Operasi</td>${BRANCHES.map(b=>`<td class="text-right">${formatCurrency(sum[b.id].ops)}</td>`).join('')}<td class="text-right bg-slate-50">-</td></tr><tr class="border-b"><td class="p-2 font-bold">Rawin</td>${BRANCHES.map(b=>`<td class="text-right">${formatCurrency(sum[b.id].rawin)}</td>`).join('')}<td class="text-right bg-slate-50">-</td></tr></tbody><tfoot class="bg-teal-600 text-white font-bold"><tr><td class="p-2">GRAND TOTAL</td><td colspan="3"></td><td class="text-right p-2 text-lg">${formatCurrency(sum.total)}</td></tr></tfoot></table></div></div>`;
+        }
+
+        function renderGaji(c) {
+            c.innerHTML = `<div class="bg-white rounded shadow p-6"><h2 class="font-bold text-lg mb-4 flex items-center gap-2"><i data-lucide="calculator"></i> Rekapitulasi Gaji</h2><div class="overflow-x-auto"><table class="w-full text-sm border-collapse"><thead class="bg-slate-800 text-white uppercase text-xs"><tr><th class="p-3 text-left">Dokter</th><th class="p-3 text-right">Gapok</th><th class="p-3 text-right">Poli (Flat)</th><th class="p-3 text-right text-green-400">Extra Cuti</th><th class="p-3 text-right">Operasi</th><th class="p-3 text-right">Rawin</th><th class="p-3 text-right bg-red-100 text-red-700">Potongan Cuti</th><th class="p-3 text-right bg-teal-700 font-bold">Total</th><th class="p-3 text-center">Slip</th></tr></thead><tbody>${DOCTORS.map(d => {
+                const ins = calculateFinalIncentives(d.id);
+                const g = appData.gapok[d.id] || 0;
+                return `<tr class="border-b hover:bg-slate-50"><td class="p-3 font-bold">${d.name}</td><td class="p-3 text-right"><input type="number" value="${g}" onchange="window.appData.gapok['${d.id}']=parseInt(this.value)||0;saveData();renderContent()" class="text-right w-24 border-b bg-transparent outline-none"></td><td class="p-3 text-right">${formatCurrency(ins.poliInfo)}</td><td class="p-3 text-right text-green-600 font-bold">${formatCurrency(ins.cutiExtra)}</td><td class="p-3 text-right">${formatCurrency(ins.opsInfo)}</td><td class="p-3 text-right">${formatCurrency(ins.rawinInfo)}</td><td class="p-3 text-right text-red-600 bg-red-50 font-medium">-${formatCurrency(ins.cutiDeduction)}</td><td class="p-3 text-right font-bold text-teal-700 bg-teal-50">${formatCurrency(ins.total+g)}</td><td class="p-3 text-center"><button onclick="printSlip('${d.id}')" class="text-teal-600 hover:bg-teal-100 p-2 rounded-full"><i data-lucide="printer" class="w-4 h-4"></i></button></td></tr>`;
+            }).join('')}</tbody><tfoot class="bg-slate-100 font-bold text-slate-700 border-t-2 border-slate-300"><tr><td class="p-4">TOTAL</td><td class="p-4 text-right">${formatCurrency(Object.values(appData.gapok).reduce((a,b)=>a+b,0))}</td><td class="p-4 text-right">${formatCurrency(DOCTORS.reduce((a,d)=>a+calculateFinalIncentives(d.id).poliInfo,0))}</td><td class="p-4 text-right text-green-600">${formatCurrency(DOCTORS.reduce((a,d)=>a+calculateFinalIncentives(d.id).cutiExtra,0))}</td><td class="p-4 text-right">${formatCurrency(DOCTORS.reduce((a,d)=>a+calculateFinalIncentives(d.id).opsInfo,0))}</td><td class="p-4 text-right">${formatCurrency(DOCTORS.reduce((a,d)=>a+calculateFinalIncentives(d.id).rawinInfo,0))}</td><td class="p-4 text-right text-red-600">-${formatCurrency(DOCTORS.reduce((a,d)=>a+calculateFinalIncentives(d.id).cutiDeduction,0))}</td><td class="p-4 text-right text-lg text-teal-800">${formatCurrency(DOCTORS.reduce((a,d)=>a + (appData.gapok[d.id]||0) + calculateFinalIncentives(d.id).total,0))}</td><td></td></tr></tfoot></table></div></div>`;
+        }
+
+        init();
+    </script>
+</body>
+</html>
